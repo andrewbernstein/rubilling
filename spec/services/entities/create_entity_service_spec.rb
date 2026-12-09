@@ -13,10 +13,11 @@ describe Entities::CreateEntityService do
     end
 
     context "with default parameters" do
-      it "creates a new invoice" do
-        result
+      it "creates a new entity and returns it in a successful result" do
+        expect(result.success?).to be(true)
         expect(Entity.count).to eq(1)
         entity = Entity.first
+        expect(result.entity).to eq(entity)
         expect(entity.name).to eq(name)
         expect(entity.external_id).to eq(external_id)
       end
