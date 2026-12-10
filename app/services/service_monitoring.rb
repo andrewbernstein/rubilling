@@ -9,7 +9,7 @@ module ServiceMonitoring
     begin
       super(*args, **kwargs)
     rescue
-      set_monitoring_end_status(end_status: Log::ERRORED)
+      set_errored_end_status
       raise # make sure we don't swallow the exception
     ensure
       # TODO: save result of call to the log?
@@ -40,6 +40,10 @@ module ServiceMonitoring
 
   def set_failed_validation_end_status
     set_monitoring_end_status(end_status: Log::FAILED_VALIDATION)
+  end
+
+  def set_errored_end_status
+    set_monitoring_end_status(end_status: Log::ERRORED)
   end
 
   # if you want to change the end status of the call to the service, use set_monitoring_end_status

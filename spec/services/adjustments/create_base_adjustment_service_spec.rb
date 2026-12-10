@@ -26,6 +26,24 @@ describe Adjustments::CreateBaseAdjustmentService do
       expect(create_adjustment_service_double).to have_received(:call)
     end
 
+    context "when the line item already has a base adjustment" do
+      let(:line_item) { FactoryBot.create(:line_item, :with_base_adjustment) }
+
+      it "does not create another adjustment and returns an error" do
+        expect(result.failure?).to be(true)
+        expect(result.errors).to eq([ "Line item #{line_item.id} already has a base adjustment!" ])
+        expect(Adjustments::CreateAdjustmentService).not_to have_received(:new)
+      end
+
+      it "logs the call as a failed validation" do
+        result
+        expect(Log.where(
+          action: 'Adjustments::CreateBaseAdjustmentService',
+          status: 'failed_validation'
+        ).first).to be_present
+      end
+    end
+
     context "log creation" do
       it "creates a log for the service call" do
         result

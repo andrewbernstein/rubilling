@@ -165,6 +165,101 @@ describe Invoices::RecordInvoiceFullChargeService do
         end
       end
 
+      context "when a payment adjustment can't be created" do
+        let(:failed_payment_adjustment_service_double) { double }
+        let(:failed_result) do
+          failed_result = ServiceResult.new
+          failed_result.error!("something went wrong")
+          failed_result.error!("something else went wrong")
+          failed_result
+        end
+
+        before do
+          allow(failed_payment_adjustment_service_double).to receive(:call).and_return(failed_result)
+        end
+
+        context "with one line item" do
+          before do
+            # without referencing invoice, the base adjustment isn't created
+            invoice
+            allow(Adjustments::CreatePaymentAdjustmentService).to receive(:new).and_return(failed_payment_adjustment_service_double)
+          end
+
+          it "does not raise an error" do
+            expect { result }.not_to raise_error
+          end
+
+          it "returns a failed result with all of the payment adjustment errors" do
+            expect(result.failure?).to be(true)
+            expect(result.errors).to eq([ "something went wrong", "something else went wrong" ])
+          end
+
+          it "rolls back the Transaction and AppliedTransaction" do
+            result
+            expect(Transaction.count).to eq(0)
+            expect(AppliedTransaction.count).to eq(0)
+            expect(Adjustment.count).to eq(1) # just the base adjustment
+          end
+
+          it "creates a failed validation Log" do
+            result
+            log = Log.find_by(action: 'Invoices::RecordInvoiceFullChargeService')
+            expect(log.status).to eq('failed_validation')
+          end
+        end
+
+        context "with two line items" do
+          let(:line_item_2) { create(:line_item, :with_base_adjustment, invoice: invoice) }
+          let(:amount_in_cents) { 2000 }
+
+          before do
+            invoice.line_items << line_item_2
+            invoice.adjustments << line_item_2.base_adjustment
+          end
+
+          context "when the second payment adjustment fails" do
+            before do
+              allow(Adjustments::CreatePaymentAdjustmentService).to receive(:new).and_call_original
+              allow(Adjustments::CreatePaymentAdjustmentService).to receive(:new)
+                .with(line_item: line_item_2, amount_in_cents: anything)
+                .and_return(failed_payment_adjustment_service_double)
+            end
+
+            it "returns a failed result with the payment adjustment errors" do
+              expect(result.failure?).to be(true)
+              expect(result.errors).to eq([ "something went wrong", "something else went wrong" ])
+            end
+
+            it "rolls back the first line item's payment adjustment along with the Transaction and AppliedTransaction" do
+              expect(Adjustment.count).to eq(2)
+              result
+              expect(Adjustment.count).to eq(2) # just the base adjustments
+              expect(Adjustment.where(adjustment_type: Adjustment::PAYMENT_TYPE)).to be_empty
+              expect(Transaction.count).to eq(0)
+              expect(AppliedTransaction.count).to eq(0)
+              expect(invoice.reload.total).to eq(amount_in_cents)
+            end
+          end
+
+          context "when the first payment adjustment fails" do
+            before do
+              allow(Adjustments::CreatePaymentAdjustmentService).to receive(:new).and_return(failed_payment_adjustment_service_double)
+            end
+
+            it "stops without trying to create the second payment adjustment" do
+              result
+              expect(Adjustments::CreatePaymentAdjustmentService).to have_received(:new).once
+              expect(failed_payment_adjustment_service_double).to have_received(:call).once
+            end
+
+            it "returns a failed result with only the first payment adjustment's errors" do
+              expect(result.failure?).to be(true)
+              expect(result.errors).to eq([ "something went wrong", "something else went wrong" ])
+            end
+          end
+        end
+      end
+
       context "with two line items" do
         let(:line_item_2) { create(:line_item, :with_base_adjustment, invoice: invoice) }
         let(:amount_in_cents) { 2000 }
