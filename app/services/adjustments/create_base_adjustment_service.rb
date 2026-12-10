@@ -1,15 +1,18 @@
 class Adjustments::CreateBaseAdjustmentService
   prepend ServiceMonitoring
 
-  class BaseAdjustmentAlreadyExistsError < StandardError; end
-
   def initialize(line_item:)
     @line_item = line_item
   end
 
   def call
     # we should not create more than one base adjustment per line item, this would be very bad
-    raise BaseAdjustmentAlreadyExistsError, "Line item #{@line_item.id} already has a base adjustment!" if @line_item.base_adjustment.present?
+    if @line_item.base_adjustment.present?
+      set_failed_validation_end_status
+      result = ServiceResult.new
+      result.error!("Line item #{@line_item.id} already has a base adjustment!")
+      return result
+    end
 
     Adjustments::CreateAdjustmentService.new(
       line_item: @line_item,

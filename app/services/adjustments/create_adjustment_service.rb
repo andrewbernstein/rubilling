@@ -10,15 +10,23 @@ class Adjustments::CreateAdjustmentService
   end
 
   def call
+    result = ServiceResult.new
+
     adjustment = Adjustment.new(
       line_item: @line_item,
       invoice: @line_item.invoice,
       adjustment_type: @adjustment_type,
       amount_in_cents: @amount_in_cents
     )
-    adjustment.save!
+    adjustment.save
 
-   result = ServiceResult.new(adjustment: adjustment)
-   result.success!
+    if adjustment.errors.present?
+      adjustment.errors.each { |error| result.error!(error.full_message) }
+      set_errored_end_status
+      result
+    else
+      result.adjustment = adjustment
+      result.success!
+    end
   end
 end

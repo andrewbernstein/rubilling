@@ -24,9 +24,10 @@ describe Adjustments::CreateAdjustmentService do
           base_adjustment unless adjustment_type == Adjustment::BASE_TYPE
         end
 
-        it "creates an adjustment" do
-          result
+        it "creates an adjustment and returns it in a successful result" do
+          expect(result.success?).to be(true)
           last_adjustment = Adjustment.last
+          expect(result.adjustment).to eq(last_adjustment)
           expect(last_adjustment.line_item).to eq(line_item)
           expect(last_adjustment.invoice).to eq(line_item.invoice)
           expect(last_adjustment.adjustment_type).to eq(adjustment_type)

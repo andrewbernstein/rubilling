@@ -8,7 +8,7 @@ class LineItems::CreateLineItemService
   end
 
   def call
-    line_item = nil
+    result = ServiceResult.new
 
     # we don't want line items without base adjustments if possible, so we're wrapping this in a transaction
     LineItem.transaction do
@@ -19,11 +19,22 @@ class LineItems::CreateLineItemService
       )
       line_item.save!
 
-      Adjustments::CreateBaseAdjustmentService.new(
+      base_adjustment_result = Adjustments::CreateBaseAdjustmentService.new(
         line_item: line_item
       ).call
+      if base_adjustment_result.failure?
+        base_adjustment_result.errors.each { |error| result.error!(error) }
+        # ActiveRecord::Rollback is caught by the transaction block, so it rolls back without raising to our caller
+        # there's potentially an argument for not cancelling the transaction immediately, but fail early here for now
+        raise ActiveRecord::Rollback
+      end
     end
 
-    line_item
+    if result.failure?
+      set_errored_end_status
+      return result
+    end
+
+    result.success!
   end
 end
