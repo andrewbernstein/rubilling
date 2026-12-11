@@ -8,6 +8,9 @@ Create a simple Rails billing service that is interacted with through JSON APIs 
 Data models and API calls should all provide monitorable and validatable data sources to (ideally) ensure that errors are not happening and (if they do happen) as much data as possible to quickly identify and solve bugs.
 
 Avoid complicated design patterns to increase readability and understandability while following (largely) standard Ruby on Rails conventions:
+- All code must be reviewable by humans, reviewed by humans before a pull request is created, and requires human approval to merge
+    - This is not a knee-jerk "AI IS BAD" take, this codebase is intended to be written by, understandable to, and debuggble for humans.
+    - Any commits with Claude (or other AI agents) as co-authors will be rejected, humans should be using git to validate that only intended code is being committed and put up for review
 - Service classes for re-useable units of business logic
     - Author's note: IMO, this is a missing concept in base Rails that would decrease complexity of Rails apps
 - Sidekiq for asynchronous processing (?)
@@ -16,8 +19,6 @@ Avoid complicated design patterns to increase readability and understandability 
     - Author's note: as cool as engines have the potential to be, they end up having all of the downsides of Rails monoliths with all of the downsides of microservices
 - Rspec for tests
     - Author's note: I like the relative power and simplicity of RSpec
-- No AI-generated pull requests or code
-    - Author's note: this isn't intended to be a knee-jerk "AI IS BAD" hot take, but there are a lot of unresolved IP ownership issues and cost/effectiveness issues and I don't want to handle that right now
 - Don't use `attr_accessor` over `@` unless you need to access class values from outside of that class
     - Author's note: `@` is fewer keystrokes than `attr_accessor` and is clear that it's an instance value over being a local variable or method
 
