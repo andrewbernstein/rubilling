@@ -94,3 +94,6 @@ yarn-debug.log*
 
 # ignore vscode configs
 .vscode/
+
+# ignore CLAUDE.md to let people have their own configs
+CLAUDE.md
