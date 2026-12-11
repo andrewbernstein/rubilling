@@ -32,15 +32,19 @@ class Invoices::RecordInvoiceFullChargeService
 
     # we've received notification that an invoice has been charged, so we have to create lots of models in a transaction for consistency
     Invoice.transaction do
-      payment_transaction = Transaction.new(
+      transaction_result = Transactions::CreateTransactionService.new(
         payment_method: @payment_method,
         amount_in_cents: @amount_in_cents
-      )
-      payment_transaction.save!
+      ).call
+      if transaction_result.failure?
+        transaction_result.errors.each { |error| result.error!(error) }
+        # ActiveRecord::Rollback is caught by the transaction block, so it rolls back without raising to our caller
+        raise ActiveRecord::Rollback
+      end
 
       applied_transaction = AppliedTransaction.new(
         invoice: @invoice,
-        payment_transaction: payment_transaction,
+        payment_transaction: transaction_result.payment_transaction,
         amount_in_cents: @amount_in_cents
       )
       applied_transaction.save!
