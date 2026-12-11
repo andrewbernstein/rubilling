@@ -158,7 +158,7 @@ describe Invoices::RecordInvoiceFullChargeService do
 
         it "creates a successful Log" do
           result
-          expect(Log.count).to eq(3) # calls to CreatePaymentAdjustmentService and CreateAdjustmentService
+          expect(Log.count).to eq(4) # calls to CreateTransactionService, CreatePaymentAdjustmentService, and CreateAdjustmentService
           log = Log.first
           expect(log.action).to eq('Invoices::RecordInvoiceFullChargeService')
           expect(log.status).to eq('successful')
@@ -310,7 +310,7 @@ describe Invoices::RecordInvoiceFullChargeService do
 
         it "creates a successful Log" do
           result
-          expect(Log.count).to eq(5) # doubled calls to CreatePaymentAdjustmentService and CreateAdjustmentService
+          expect(Log.count).to eq(6) # call to CreateTransactionService, doubled calls to CreatePaymentAdjustmentService and CreateAdjustmentService
           log = Log.first
           expect(log.action).to eq('Invoices::RecordInvoiceFullChargeService')
           expect(log.status).to eq('successful')
