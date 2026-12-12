@@ -5,8 +5,33 @@ describe Invoices::RecordInvoiceFullChargeService do
   let(:payment_method) { create(:payment_method) }
   let(:amount_in_cents) { 1000 }
   let(:options) { { expect_no_taxes: true } }
+
   let(:is_invoice_chargeable_service_double) { double }
   let(:is_invoice_chargeable_service_result) { ServiceResult.new(chargeable: true) }
+
+  let(:payment_transaction) { build_stubbed(:payment_transaction) }
+  let(:create_transaction_service_double) { double }
+  let(:create_transaction_service_result) do
+    ServiceResult.new(payment_transaction: payment_transaction).success!
+  end
+
+  let(:create_applied_transaction_service_double) { double }
+  let(:create_applied_transaction_service_result) do
+    ServiceResult.new(applied_transaction: build_stubbed(:applied_transaction)).success!
+  end
+
+  let(:create_payment_adjustment_service_double) { double }
+  let(:create_payment_adjustment_service_result) do
+    ServiceResult.new(adjustment: build_stubbed(:adjustment)).success!
+  end
+
+  let(:failed_result) do
+    failed_result = ServiceResult.new
+    failed_result.error!("something went wrong")
+    failed_result.error!("something else went wrong")
+    failed_result
+  end
+
   let(:result) do
     described_class.new(
       invoice: invoice,
@@ -23,13 +48,37 @@ describe Invoices::RecordInvoiceFullChargeService do
     allow(is_invoice_chargeable_service_double).to receive(:call).and_return(
       is_invoice_chargeable_service_result
     )
+
+    allow(Transactions::CreateTransactionService).to receive(:new).and_return(
+      create_transaction_service_double
+    )
+    allow(create_transaction_service_double).to receive(:call).and_return(
+      create_transaction_service_result
+    )
+
+    allow(AppliedTransactions::CreateAppliedTransactionService).to receive(:new).and_return(
+      create_applied_transaction_service_double
+    )
+    allow(create_applied_transaction_service_double).to receive(:call).and_return(
+      create_applied_transaction_service_result
+    )
+
+    allow(Adjustments::CreatePaymentAdjustmentService).to receive(:new).and_return(
+      create_payment_adjustment_service_double
+    )
+    allow(create_payment_adjustment_service_double).to receive(:call).and_return(
+      create_payment_adjustment_service_result
+    )
   end
 
   describe "#call" do
     context "validation" do
       it "calls Invoices::IsInvoiceChargeableService" do
         result
-        expect(Invoices::IsInvoiceChargeableService).to have_received(:new)
+        expect(Invoices::IsInvoiceChargeableService).to have_received(:new).with(
+          invoice: invoice,
+          expect_no_taxes: true
+        )
         expect(is_invoice_chargeable_service_double).to have_received(:call)
       end
 
@@ -45,12 +94,10 @@ describe Invoices::RecordInvoiceFullChargeService do
         end
 
         it "does not record a charge" do
-          # does not create a transaction
-          expect(Transaction.count).to eq(0)
-          # does not create an applied transaction
-          expect(AppliedTransaction.count).to eq(0)
-          # does not create a payment adjustment
-          expect(invoice.adjustments.count).to eq(1)
+          result
+          expect(Transactions::CreateTransactionService).not_to have_received(:new)
+          expect(AppliedTransactions::CreateAppliedTransactionService).not_to have_received(:new)
+          expect(Adjustments::CreatePaymentAdjustmentService).not_to have_received(:new)
         end
 
         it "creates a validation failed Log" do
@@ -72,12 +119,10 @@ describe Invoices::RecordInvoiceFullChargeService do
           end
 
           it "does not record a charge" do
-            # does not create a transaction
-            expect(Transaction.count).to eq(0)
-            # does not create an applied transaction
-            expect(AppliedTransaction.count).to eq(0)
-            # does not create a payment adjustment
-            expect(invoice.adjustments.count).to eq(1)
+            result
+            expect(Transactions::CreateTransactionService).not_to have_received(:new)
+            expect(AppliedTransactions::CreateAppliedTransactionService).not_to have_received(:new)
+            expect(Adjustments::CreatePaymentAdjustmentService).not_to have_received(:new)
           end
 
           it "creates a validation failed Log" do
@@ -98,12 +143,10 @@ describe Invoices::RecordInvoiceFullChargeService do
           end
 
           it "does not record a charge" do
-            # does not create a transaction
-            expect(Transaction.count).to eq(0)
-            # does not create an applied transaction
-            expect(AppliedTransaction.count).to eq(0)
-            # does not create a payment adjustment
-            expect(invoice.adjustments.count).to eq(1)
+            result
+            expect(Transactions::CreateTransactionService).not_to have_received(:new)
+            expect(AppliedTransactions::CreateAppliedTransactionService).not_to have_received(:new)
+            expect(Adjustments::CreatePaymentAdjustmentService).not_to have_received(:new)
           end
 
           it "creates a validation failed Log" do
@@ -124,139 +167,41 @@ describe Invoices::RecordInvoiceFullChargeService do
           expect(result.errors).to eq([])
         end
 
-        it "creates a Transaction" do
-          expect(Transaction.count).to eq(0)
+        it "calls Transactions::CreateTransactionService" do
           result
-          expect(Transaction.count).to eq(1)
-          transaction = Transaction.first
-          expect(transaction.payment_method).to eq(payment_method)
-          expect(transaction.amount_in_cents).to eq(amount_in_cents)
+          expect(Transactions::CreateTransactionService).to have_received(:new).with(
+            payment_method: payment_method,
+            amount_in_cents: amount_in_cents
+          )
+          expect(create_transaction_service_double).to have_received(:call)
         end
 
-        it "creates an AppliedTransaction" do
-          expect(AppliedTransaction.count).to eq(0)
+        it "calls AppliedTransactions::CreateAppliedTransactionService with the created transaction" do
           result
-          expect(AppliedTransaction.count).to eq(1)
-          applied_transaction = AppliedTransaction.first
-          expect(applied_transaction.payment_transaction).to eq(Transaction.first)
-          expect(applied_transaction.amount_in_cents).to eq(amount_in_cents)
-          expect(applied_transaction.invoice).to eq(invoice)
+          expect(AppliedTransactions::CreateAppliedTransactionService).to have_received(:new).with(
+            invoice: invoice,
+            payment_transaction: payment_transaction,
+            amount_in_cents: amount_in_cents
+          )
+          expect(create_applied_transaction_service_double).to have_received(:call)
         end
 
-        it "creates a Payment Adjustment" do
-          # without referencing invoice, the base adjustment isn't created
-          invoice
-          expect(Adjustment.count).to eq(1)
+        it "calls Adjustments::CreatePaymentAdjustmentService for the line item" do
           result
-          expect(Adjustment.count).to eq(2)
-          payment_adjustment = Adjustment.last
-          expect(payment_adjustment.invoice).to eq(invoice)
-          expect(payment_adjustment.line_item).to eq(invoice.line_items.first)
-          expect(payment_adjustment.amount_in_cents).to eq(-1000)
-          expect(invoice.total).to eq(0)
+          expect(Adjustments::CreatePaymentAdjustmentService).to have_received(:new).once
+          expect(Adjustments::CreatePaymentAdjustmentService).to have_received(:new).with(
+            line_item: invoice.line_items.first,
+            amount_in_cents: 1000
+          )
+          expect(create_payment_adjustment_service_double).to have_received(:call).once
         end
 
         it "creates a successful Log" do
           result
-          expect(Log.count).to eq(4) # calls to CreateTransactionService, CreatePaymentAdjustmentService, and CreateAdjustmentService
+          expect(Log.count).to eq(1)
           log = Log.first
           expect(log.action).to eq('Invoices::RecordInvoiceFullChargeService')
           expect(log.status).to eq('successful')
-        end
-      end
-
-      context "when a payment adjustment can't be created" do
-        let(:failed_payment_adjustment_service_double) { double }
-        let(:failed_result) do
-          failed_result = ServiceResult.new
-          failed_result.error!("something went wrong")
-          failed_result.error!("something else went wrong")
-          failed_result
-        end
-
-        before do
-          allow(failed_payment_adjustment_service_double).to receive(:call).and_return(failed_result)
-        end
-
-        context "with one line item" do
-          before do
-            # without referencing invoice, the base adjustment isn't created
-            invoice
-            allow(Adjustments::CreatePaymentAdjustmentService).to receive(:new).and_return(failed_payment_adjustment_service_double)
-          end
-
-          it "does not raise an error" do
-            expect { result }.not_to raise_error
-          end
-
-          it "returns a failed result with all of the payment adjustment errors" do
-            expect(result.failure?).to be(true)
-            expect(result.errors).to eq([ "something went wrong", "something else went wrong" ])
-          end
-
-          it "rolls back the Transaction and AppliedTransaction" do
-            result
-            expect(Transaction.count).to eq(0)
-            expect(AppliedTransaction.count).to eq(0)
-            expect(Adjustment.count).to eq(1) # just the base adjustment
-          end
-
-          it "creates a failed validation Log" do
-            result
-            log = Log.find_by(action: 'Invoices::RecordInvoiceFullChargeService')
-            expect(log.status).to eq('failed_validation')
-          end
-        end
-
-        context "with two line items" do
-          let(:line_item_2) { create(:line_item, :with_base_adjustment, invoice: invoice) }
-          let(:amount_in_cents) { 2000 }
-
-          before do
-            invoice.line_items << line_item_2
-            invoice.adjustments << line_item_2.base_adjustment
-          end
-
-          context "when the second payment adjustment fails" do
-            before do
-              allow(Adjustments::CreatePaymentAdjustmentService).to receive(:new).and_call_original
-              allow(Adjustments::CreatePaymentAdjustmentService).to receive(:new)
-                .with(line_item: line_item_2, amount_in_cents: anything)
-                .and_return(failed_payment_adjustment_service_double)
-            end
-
-            it "returns a failed result with the payment adjustment errors" do
-              expect(result.failure?).to be(true)
-              expect(result.errors).to eq([ "something went wrong", "something else went wrong" ])
-            end
-
-            it "rolls back the first line item's payment adjustment along with the Transaction and AppliedTransaction" do
-              expect(Adjustment.count).to eq(2)
-              result
-              expect(Adjustment.count).to eq(2) # just the base adjustments
-              expect(Adjustment.where(adjustment_type: Adjustment::PAYMENT_TYPE)).to be_empty
-              expect(Transaction.count).to eq(0)
-              expect(AppliedTransaction.count).to eq(0)
-              expect(invoice.reload.total).to eq(amount_in_cents)
-            end
-          end
-
-          context "when the first payment adjustment fails" do
-            before do
-              allow(Adjustments::CreatePaymentAdjustmentService).to receive(:new).and_return(failed_payment_adjustment_service_double)
-            end
-
-            it "stops without trying to create the second payment adjustment" do
-              result
-              expect(Adjustments::CreatePaymentAdjustmentService).to have_received(:new).once
-              expect(failed_payment_adjustment_service_double).to have_received(:call).once
-            end
-
-            it "returns a failed result with only the first payment adjustment's errors" do
-              expect(result.failure?).to be(true)
-              expect(result.errors).to eq([ "something went wrong", "something else went wrong" ])
-            end
-          end
         end
       end
 
@@ -274,46 +219,175 @@ describe Invoices::RecordInvoiceFullChargeService do
           expect(result.errors).to eq([])
         end
 
-        it "creates a Transaction" do
-          expect(Transaction.count).to eq(0)
+        it "calls Transactions::CreateTransactionService once for the full amount" do
           result
-          expect(Transaction.count).to eq(1)
-          transaction = Transaction.first
-          expect(transaction.payment_method).to eq(payment_method)
-          expect(transaction.amount_in_cents).to eq(amount_in_cents)
+          expect(Transactions::CreateTransactionService).to have_received(:new).once
+          expect(Transactions::CreateTransactionService).to have_received(:new).with(
+            payment_method: payment_method,
+            amount_in_cents: amount_in_cents
+          )
         end
 
-        it "creates an AppliedTransaction" do
-          expect(AppliedTransaction.count).to eq(0)
+        it "calls AppliedTransactions::CreateAppliedTransactionService once for the full amount" do
           result
-          expect(AppliedTransaction.count).to eq(1)
-          applied_transaction = AppliedTransaction.first
-          expect(applied_transaction.payment_transaction).to eq(Transaction.first)
-          expect(applied_transaction.amount_in_cents).to eq(amount_in_cents)
-          expect(applied_transaction.invoice).to eq(invoice)
+          expect(AppliedTransactions::CreateAppliedTransactionService).to have_received(:new).once
+          expect(AppliedTransactions::CreateAppliedTransactionService).to have_received(:new).with(
+            invoice: invoice,
+            payment_transaction: payment_transaction,
+            amount_in_cents: amount_in_cents
+          )
         end
 
-        it "creates two Payment Adjustments" do
-          expect(Adjustment.count).to eq(2)
+        it "calls Adjustments::CreatePaymentAdjustmentService for each line item" do
           result
-          expect(Adjustment.count).to eq(4)
-          payment_adjustment = Adjustment.third
-          expect(payment_adjustment.invoice).to eq(invoice)
-          expect(payment_adjustment.line_item).to eq(invoice.line_items.first)
-          expect(payment_adjustment.amount_in_cents).to eq(-1000)
-          payment_adjustment2 = Adjustment.last
-          expect(payment_adjustment2.invoice).to eq(invoice)
-          expect(payment_adjustment2.line_item).to eq(line_item_2)
-          expect(payment_adjustment2.amount_in_cents).to eq(-1000)
-          expect(invoice.total).to eq(0)
+          expect(Adjustments::CreatePaymentAdjustmentService).to have_received(:new).twice
+          expect(Adjustments::CreatePaymentAdjustmentService).to have_received(:new).with(
+            line_item: invoice.line_items.first,
+            amount_in_cents: 1000
+          )
+          expect(Adjustments::CreatePaymentAdjustmentService).to have_received(:new).with(
+            line_item: line_item_2,
+            amount_in_cents: 1000
+          )
+          expect(create_payment_adjustment_service_double).to have_received(:call).twice
         end
 
         it "creates a successful Log" do
           result
-          expect(Log.count).to eq(6) # call to CreateTransactionService, doubled calls to CreatePaymentAdjustmentService and CreateAdjustmentService
+          expect(Log.count).to eq(1)
           log = Log.first
           expect(log.action).to eq('Invoices::RecordInvoiceFullChargeService')
           expect(log.status).to eq('successful')
+        end
+      end
+
+      context "when a Transaction can't be created" do
+        let(:create_transaction_service_result) { failed_result }
+
+        it "does not raise an error" do
+          expect { result }.not_to raise_error
+        end
+
+        it "returns a failed result with the transaction errors" do
+          expect(result.failure?).to be(true)
+          expect(result.errors).to eq([ "something went wrong", "something else went wrong" ])
+        end
+
+        it "does not try to create an AppliedTransaction or payment adjustments" do
+          result
+          expect(AppliedTransactions::CreateAppliedTransactionService).not_to have_received(:new)
+          expect(Adjustments::CreatePaymentAdjustmentService).not_to have_received(:new)
+        end
+
+        it "creates a failed validation Log" do
+          result
+          log = Log.find_by(action: 'Invoices::RecordInvoiceFullChargeService')
+          expect(log.status).to eq('failed_validation')
+        end
+      end
+
+      context "when an AppliedTransaction can't be created" do
+        let(:create_applied_transaction_service_result) { failed_result }
+
+        it "does not raise an error" do
+          expect { result }.not_to raise_error
+        end
+
+        it "returns a failed result with the applied transaction errors" do
+          expect(result.failure?).to be(true)
+          expect(result.errors).to eq([ "something went wrong", "something else went wrong" ])
+        end
+
+        it "does not try to create payment adjustments" do
+          result
+          expect(Adjustments::CreatePaymentAdjustmentService).not_to have_received(:new)
+        end
+
+        it "creates a failed validation Log" do
+          result
+          log = Log.find_by(action: 'Invoices::RecordInvoiceFullChargeService')
+          expect(log.status).to eq('failed_validation')
+        end
+      end
+
+      context "when a payment adjustment can't be created" do
+        let(:create_payment_adjustment_service_result) { failed_result }
+
+        context "with one line item" do
+          it "does not raise an error" do
+            expect { result }.not_to raise_error
+          end
+
+          it "returns a failed result with all of the payment adjustment errors" do
+            expect(result.failure?).to be(true)
+            expect(result.errors).to eq([ "something went wrong", "something else went wrong" ])
+          end
+
+          it "creates a failed validation Log" do
+            result
+            log = Log.find_by(action: 'Invoices::RecordInvoiceFullChargeService')
+            expect(log.status).to eq('failed_validation')
+          end
+
+          context "when records were created earlier in the database transaction" do
+            before do
+              # stand in for CreateTransactionService actually writing a Transaction, so we can check it's rolled back
+              allow(create_transaction_service_double).to receive(:call) do
+                create(:payment_transaction, payment_method: payment_method, amount_in_cents: amount_in_cents)
+                create_transaction_service_result
+              end
+            end
+
+            it "rolls them back" do
+              result
+              expect(Transaction.count).to eq(0)
+            end
+          end
+        end
+
+        context "with two line items" do
+          let(:line_item_2) { create(:line_item, :with_base_adjustment, invoice: invoice) }
+          let(:amount_in_cents) { 2000 }
+
+          before do
+            invoice.line_items << line_item_2
+            invoice.adjustments << line_item_2.base_adjustment
+          end
+
+          context "when the second payment adjustment fails" do
+            let(:failed_payment_adjustment_service_double) { double }
+
+            before do
+              allow(failed_payment_adjustment_service_double).to receive(:call).and_return(failed_result)
+              allow(Adjustments::CreatePaymentAdjustmentService).to receive(:new)
+                .with(line_item: invoice.line_items.first, amount_in_cents: anything)
+                .and_return(create_payment_adjustment_service_double)
+              allow(Adjustments::CreatePaymentAdjustmentService).to receive(:new)
+                .with(line_item: line_item_2, amount_in_cents: anything)
+                .and_return(failed_payment_adjustment_service_double)
+              allow(create_payment_adjustment_service_double).to receive(:call).and_return(
+                ServiceResult.new(adjustment: build_stubbed(:adjustment)).success!
+              )
+            end
+
+            it "returns a failed result with the payment adjustment errors" do
+              expect(result.failure?).to be(true)
+              expect(result.errors).to eq([ "something went wrong", "something else went wrong" ])
+            end
+          end
+
+          context "when the first payment adjustment fails" do
+            it "stops without trying to create the second payment adjustment" do
+              result
+              expect(Adjustments::CreatePaymentAdjustmentService).to have_received(:new).once
+              expect(create_payment_adjustment_service_double).to have_received(:call).once
+            end
+
+            it "returns a failed result with only the first payment adjustment's errors" do
+              expect(result.failure?).to be(true)
+              expect(result.errors).to eq([ "something went wrong", "something else went wrong" ])
+            end
+          end
         end
       end
     end
