@@ -42,12 +42,16 @@ class Invoices::RecordInvoiceFullChargeService
         raise ActiveRecord::Rollback
       end
 
-      applied_transaction = AppliedTransaction.new(
+      applied_transaction_result = AppliedTransactions::CreateAppliedTransactionService.new(
         invoice: @invoice,
         payment_transaction: transaction_result.payment_transaction,
         amount_in_cents: @amount_in_cents
-      )
-      applied_transaction.save!
+      ).call
+      if applied_transaction_result.failure?
+        applied_transaction_result.errors.each { |error| result.error!(error) }
+        # ActiveRecord::Rollback is caught by the transaction block, so it rolls back without raising to our caller
+        raise ActiveRecord::Rollback
+      end
 
       # since we've paid the whole invoice, we can just create payment adjustments for each line item on the invoice
       @invoice.line_items.each do |line_item|
