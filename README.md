@@ -3,121 +3,99 @@ A Rails Billing Service
 
 ## Goals
 
-Create a simple Rails billing service that is interacted with through JSON APIs to be able to handle virtually any billing situation.
+Create a simple but powerful Ruby on Rails billing service that is interacted with through JSON APIs to be able to handle virtually any billing situation.
 
 Data models and API calls should all provide monitorable and validatable data sources to (ideally) ensure that errors are not happening and (if they do happen) as much data as possible to quickly identify and solve bugs.
 
 Avoid complicated design patterns to increase readability and understandability while following (largely) standard Ruby on Rails conventions:
 - All code must be reviewable by humans, reviewed by humans before a pull request is created, and requires human approval to merge
-    - This is not a knee-jerk "AI IS BAD" take, this codebase is intended to be written by, understandable to, and debuggble for humans.
+    - This is not inteded to be a knee-jerk "AI IS BAD" opinion. This codebase is intended to be written by, understandable to, and debuggble by humans.
     - Any commits with Claude (or other AI agents) as co-authors will be rejected, humans should be using git to validate that only intended code is being committed and put up for review
-- Service classes for re-useable units of business logic
+- Service classes for re-useable and composable units of business logic called by Controllers and Jobs to perform actions
     - Author's note: IMO, this is a missing concept in base Rails that would decrease complexity of Rails apps
 - Sidekiq for asynchronous processing (?)
     - Author's note: for simplicity, it's probably worth looking into the newer Rails async processing paradigms, but Sidekiq has been rock solid
 - No engines
-    - Author's note: as cool as engines have the potential to be, they end up having all of the downsides of Rails monoliths with all of the downsides of microservices
+    - Author's note: as cool as engines have the potential to be, they end up having all of the downsides of monoliths with all of the downsides of microservices. In addition, the scope of rubilling's invoicing app shouldn't require engines to manage separation of concerns and complexity.
 - Rspec for tests
-    - Author's note: I like the relative power and simplicity of RSpec
+    - Author's note: I like Rspec
 - Don't use `attr_accessor` over `@` unless you need to access class values from outside of that class
-    - Author's note: `@` is fewer keystrokes than `attr_accessor` and is clear that it's an instance value over being a local variable or method
+    - Author's note: `@` is clear that it's an instance variable instead of a local variable or method
 
 ## Data Structures
 
 ### Invoices
-Analogous to the bill you receive at a restaraunt.
+Analogous to the bill you receive at a restaraunt. An Invoice will have at least one Line Item, each of which will have at least one Adjustment.
 
-- An Invoice HAS MANY Line Items
-- An Invoice HAS MANY Adjustments THROUGH Line Items
-- An Invoice HAS MANY Transactions
-    - Author's note: most Invoices will only have one Transaction, even if you allow partial payments of Invoices
-- An Invoice HAS MANY Payor Entities
-    - In the Restaraunt analogy, this is the Customer
-- An Invoice HAS MANY Payee Entities
-    - In the Restaraunt analogy, this is the Restaraunt
-- An Invoice HAS MANY Applied Promotions
+If the total value of all Adjustments `amount_in_cents` of an Invoice sum up to zero, the invoice is considered paid. If the total value of all Adjustments are positive, the paying Entity owes money on the Invoice. If the total value of all Adjustments is negative, the paying Entity is owed money (this should not happen in normal circumstances).
 
 ### Line Items
-Analogous to an individual item on the bill you receive at a restaraunt. The `amount_in_cents` of the Line Item's `BASE_PRICE` Adjustment is determined by its Variant's `amount_in_cents` multiplied by the Line Item's Quantity.
+Analogous to an individual dish or drink on the bill you receive at a restaraunt. The details of price, taxes, promotions, and discounts will be enumerated in the Line Item's Adjustments.
 
-- A Line Item BELONGS TO an Invoice
-- A Line Item HAS MANY Adjustments
-- A Line Item HAS ONE Variant
-- A Line Item HAS MANY Applied Promotions
+The value of a Line Item can be calculated similarly to the
+
+The `amount_in_cents` of the Line Item's `BASE_PRICE` Adjustment is determined by its Variant's `amount_in_cents` multiplied by the Line Item's Quantity.
 
 ### Adjustments
-A breakdown of the billing parts of each individual line item on an invoice, there isn't a great simple analogy.
+A breakdown of the billing parts of each individual Line Item on an Invoice. These aren't usually seen by a customer on a restaurant bill, but are there to help calculate the values on the bill.
 
-- An Adjustment BELONGS TO an Invoice
-- An Adjustment BELONGS TO a Line Item
-- An Adjustment BELONGS TO a Variant THROUGH Line Items
-    - Author's note: most Adjustments won't belong to a Variant, but BASE Adjustments will
-- An Adjustment BELONGS TO an Applied Transaction
-    - Author's note: most Adjustments won't belong to an Applied Transaction, but PAYMENT Adjustments will
-- An Adjustment BELONGS TO a Trasaction THROUGH an Applied Transaction
-    - Author's note: similar to Applied Transactions, most adjustments won't belong to a Transaction
-- An Adjustment HAS MANY Applied Promotions
-- An Adjustment HAS MANY Promotions THROUGH Applied Promotions
+If an Adjustment's `amount_in_cents` is positive, then it is an Adjustment that represents a value owed by the paying Entity (base cost, taxes, etc.). If the Adjustemnt's `amount_in_cents` is negative, it's a value that represents a reduction in the value owed by the paying Entity (a payment, discount, credit, etc.).
+
+For display to the customer, Adjustments may be displayed separately from the Line Item that they belong to. For example, a single Tax value is usually displayed for the whole Invoice even though the Tax Adjustments apply to and belong to individual Line Items.
 
 ### Transactions
 Charges on the bill you receive at a restaraunt.
 
-This is an internal representation of a payment received from a payor Entity (the Entity paying the Invoice) to a payee Entity (the Entity receiving the money).
+This is an internal representation of a payment received from a Payor Entity (the Entity paying the Invoice) to a payee Entity (the Entity receiving the money).
 
-- A Transaction HAS MANY Applied Transactions
-- A Transaction HAS MANY Invoices THROUGH Applied Transactions
-- A Transaction HAS MANY Adjustments THROUGH Applied Transactions
-- A Transaction HAS ONE Payor Entity THROUGH Payment Methods
-- A Transaction HAS ONE Payee Entity
-- A Transaction HAS ONE Payment Method
+A transaction may be for an amount larger or smaller than the value of any individual invoice, and thus require Applied Transactions to link Payment Adjustments to the Transactions that they originate from. If a Transaction does not cover the full value of an Invoice, the Invoice is considered partially paid.
+
+Transactions that are larger than the value of any individual Invoice requires a payment waterfall to determine the priority (and there fore order) in which the Transaction is applied to unpaid or partially paid Invoices that belong to the Payor Entity.
 
 ### Applied Transactions
+There is no analogous part of a restaurant bill.
+
 The link between a Transaction and an Invoice that lets you partially pay an Invoice, or (potentialy) pay multiple Invoices with a single Transaction.
 
 If an invoice has been paid (partially or fully), it will have at least one Applied Transaction with a link to the Transaction representation of the payment.
 
-Under the hood, this is functionally a join table between Invoices and Transactions.
-
-- An Applied Transaction BELONGS TO an Invoice
-- An Applied Transaction BELONGS TO a Transaction
-- An Applied Transaction BELONGS TO a Payment Method THROUGH its Transaction
+Applied Transactions are functionally a join table between Invoices and Transactions.
 
 ### Entity
 You, a customer of your business, or a vendor that you need to pay.
 
+A Payor Entity is the party that owes money on an invoice. This is usually a customer, but can be your company if it's an invoice for services rendered by another party.
+
+A Payee Entity is the party that is owed money on an invoice. This is usually your company, but can be another party if it's an invoice for services rendered by that party.
+
 Entity 1 should be you (your company) who is receiving money from customers or paying out to vendors.
 
-- An Entity HAS MANY Invoices
-- An Entity HAS MANY Payor Transactions THROUGH Transactions
-- An Entity HAS MANY Payee Transactions
-- An Entity HAS MANY Payment Methods
-
 ### Product
-An the product being billed for. Analogous to a type of item on the menu that has variations, like a hamburger
+Analogous to a menu item at the restaurant, like Pizza or Spaghetti.
 
-- A Product HAS MANY Variants
+Each Product must have a Variant that stores the price used to calculate Line Item Base Adjustment values.
 
 ### Variant
-The individual type of product that is billed for. Analogous to a veggie burger vs. a regular burger. The variant has the base price (`amount_in_cents`) of the line item.
+Analogous to a menu item that has a variety of types that can be ordered, like a Cheese Pizza, a Pepperoni Pizza, and a Mushroom Pizza.
 
-- A Variant BELONGS TO a Product
+The individual type of product that is billed for. The variant has the base value (`amount_in_cents`) that gets multiplied by the Line Item's quantity to determine the Base Cost Adjustment for a Line Item.
 
 ### Payment Method
-The method an entity uses to pay for an invoice. Currently just a representation of a real payment method
+What you use to pay the restaurant bill at the end of your meal.
+
+The method an Entity uses to pay an Invoice. This is a reference to a payment system's actual payment method and is not directly chargeable as such.
 
 ### Promotion
-A representation of a promo code that can be applied to Invoices. Promotions with a Variant can only be applied to invoices that have a line item with that variant. Promotions store the value of the discount (either a flat `amount_in_cents` or a percentage amount).
+A promo code that will discount the value of your restaurant bill in some manner.
 
-- A Promotion HAS MANY Applied Promotions
-- A Promotion HAS ONE Variant
+A representation of a promo code that can be applied to Invoices. Promotions with a Variant can only be applied to Invoices that have a Line Item with that Variant. A Promotion that does not have a Variant can be applied to any Invoice.
+
+Promotions store the value of the discount (either a flat `amount_in_cents` or a percentage amount).
 
 ### Applied Promotion
-Similar to an Applied Transaction, this model tracks the application of a Promotion to an Invoice (and Line Item) with the actual `amount_in_cents` calculated as applied.
+Similarly to an Applied Transaction, there is no direct representation of this concept on a restaurant bill, but functions to link values under the hood.
 
-- An Applied Promotion BELONGS TO a Promotion
-- An Applied Promotion BELONGS TO a Adjustment
-- An Applied Promotion BELONGS TO a Line Item
-- An Applied Promotion BELONGS TO an Invoice
+Applied Promotions track the application of a Promotion to an Invoice (and Line Item) with the actual `amount_in_cents` calculated as applied. This model is directly analogous to an Applied Transaction, but for a Promotion.
 
 ### Log
 Logs are not directly a billing object, but there should be a Log for each action (API call received, asynchronous job called, Service class called, etc.) performed by rubilling to be able to view a history of each call to allow us to validate that each call is performed properly and identify when and where issues occurred.
