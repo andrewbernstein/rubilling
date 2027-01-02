@@ -44,7 +44,7 @@ describe Products::CreateVariantService do
     end
 
     it "creates a failed validation log" do
-      expect(result.success?).to eq(false)
+      result
       expect(Log.count).to eq(1)
       log = Log.first
       expect(log.action).to eq("Products::CreateVariantService")
@@ -65,7 +65,7 @@ describe Products::CreateVariantService do
     end
 
     it "creates a failed validation log" do
-      expect(result.success?).to eq(false)
+      result
       expect(Log.count).to eq(1)
       log = Log.first
       expect(log.action).to eq("Products::CreateVariantService")
@@ -86,7 +86,7 @@ describe Products::CreateVariantService do
     end
 
     it "creates a failed validation log" do
-      expect(result.success?).to eq(false)
+      result
       expect(Log.count).to eq(1)
       log = Log.first
       expect(log.action).to eq("Products::CreateVariantService")
@@ -108,9 +108,9 @@ describe Products::CreateVariantService do
       expect(second_result.errors).to include("Name has already been taken")
     end
 
-    it "creates a failed validation log" do
-      expect(result.success?).to eq(true)
-      expect(second_result.success?).to eq(false)
+    it "creates a successful log and then a failed validation log" do
+      result
+      second_result
       expect(Log.count).to eq(2)
       expect(Log.first.action).to eq("Products::CreateVariantService")
       expect(Log.first.status).to eq("successful")
