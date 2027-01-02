@@ -35,12 +35,12 @@ describe Adjustments::CreateBaseAdjustmentService do
         expect(Adjustments::CreateAdjustmentService).not_to have_received(:new)
       end
 
-      it "logs the call as a failed validation" do
+      it "creates a single failed validation log" do
         result
-        expect(Log.where(
-          action: 'Adjustments::CreateBaseAdjustmentService',
-          status: 'failed_validation'
-        ).first).to be_present
+        expect(Log.count).to eq(1)
+        log = Log.first
+        expect(log.action).to eq('Adjustments::CreateBaseAdjustmentService')
+        expect(log.status).to eq('failed_validation')
       end
     end
 

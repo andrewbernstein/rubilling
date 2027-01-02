@@ -119,12 +119,7 @@ describe Invoices::RecordInvoiceFullChargeService do
         expect(AppliedTransaction.count).to eq(0)
         expect(Adjustment.where(adjustment_type: Adjustment::PAYMENT_TYPE)).to be_empty
       end
-
-      it "creates a failed validation Log" do
-        result
-        log = Log.find_by(action: 'Invoices::RecordInvoiceFullChargeService')
-        expect(log.status).to eq('failed_validation')
-      end
+      # Logs differ by context, so each context that includes this checks its own Logs
     end
 
     context "when the invoice has already been paid" do

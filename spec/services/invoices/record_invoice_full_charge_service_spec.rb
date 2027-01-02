@@ -279,9 +279,11 @@ describe Invoices::RecordInvoiceFullChargeService do
           expect(Adjustments::CreatePaymentAdjustmentService).not_to have_received(:new)
         end
 
-        it "creates a failed validation Log" do
+        it "creates a single failed validation Log" do
           result
-          log = Log.find_by(action: 'Invoices::RecordInvoiceFullChargeService')
+          expect(Log.count).to eq(1)
+          log = Log.first
+          expect(log.action).to eq('Invoices::RecordInvoiceFullChargeService')
           expect(log.status).to eq('failed_validation')
         end
       end
@@ -303,9 +305,11 @@ describe Invoices::RecordInvoiceFullChargeService do
           expect(Adjustments::CreatePaymentAdjustmentService).not_to have_received(:new)
         end
 
-        it "creates a failed validation Log" do
+        it "creates a single failed validation Log" do
           result
-          log = Log.find_by(action: 'Invoices::RecordInvoiceFullChargeService')
+          expect(Log.count).to eq(1)
+          log = Log.first
+          expect(log.action).to eq('Invoices::RecordInvoiceFullChargeService')
           expect(log.status).to eq('failed_validation')
         end
       end
@@ -323,9 +327,11 @@ describe Invoices::RecordInvoiceFullChargeService do
             expect(result.errors).to eq([ "something went wrong", "something else went wrong" ])
           end
 
-          it "creates a failed validation Log" do
+          it "creates a single failed validation Log" do
             result
-            log = Log.find_by(action: 'Invoices::RecordInvoiceFullChargeService')
+            expect(Log.count).to eq(1)
+            log = Log.first
+            expect(log.action).to eq('Invoices::RecordInvoiceFullChargeService')
             expect(log.status).to eq('failed_validation')
           end
 
